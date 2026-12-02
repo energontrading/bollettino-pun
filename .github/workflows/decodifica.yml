@@ -1,0 +1,39 @@
+name: Decodifica immagini bollettino
+on:
+  push:
+    branches: [main]
+    paths: ['**.b64']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: decodifica
+  cancel-in-progress: false
+jobs:
+  decodifica:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decodifica i file .b64 e aggiorna la radice
+        run: |
+          git pull --rebase origin main
+          set -e
+          trovati=0
+          for f in $(git ls-files '*.b64'); do
+            base64 -d "$f" > "${f%.b64}"
+            git rm -q "$f"
+            git add "${f%.b64}"
+            trovati=1
+          done
+          [ "$trovati" = 1 ] || { echo "Niente da decodificare"; exit 0; }
+          ultima=$(ls -d 20[0-9][0-9]-[0-1][0-9]-[0-3][0-9] 2>/dev/null | sort | tail -1)
+          if [ -n "$ultima" ] && [ -f "$ultima/index.html" ] && [ -f "$ultima/copertina.png" ] && [ -f "$ultima/copertina_quadrata.png" ]; then
+            base="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+            cp "$ultima/copertina.png" "$ultima/copertina_quadrata.png" .
+            sed "/og:url/s#${base}/${ultima}/#${base}/#" "$ultima/index.html" > index.html
+            git add index.html copertina.png copertina_quadrata.png
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Immagini bollettino ${ultima}"
+          git push origin HEAD:main
